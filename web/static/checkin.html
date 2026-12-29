@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Student Attendance Check-In</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="checkin-body">
+  <div class="checkin-wrapper">
+    <div class="checkin-card">
+      <div class="checkin-header">
+        <div>
+          <div class="auth-brand">SMART ATTENDANCE</div>
+          <div class="auth-subtitle" style="margin-bottom:0;">STUDENT CHECK-IN PORTAL</div>
+        </div>
+        <a href="/" class="btn btn-sm btn-secondary">Admin / Guest Login</a>
+      </div>
+
+      <p id="ci-banner" class="muted" style="margin:14px 0;">
+        Allow camera access and look straight at the camera to mark your attendance automatically.
+      </p>
+
+      <div class="form-grid" style="margin-bottom:12px;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label for="ci-subject">Subject (optional)</label>
+          <input id="ci-subject" type="text" placeholder="e.g., Artificial Neural Networks 2" />
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label for="ci-time">Class Time (optional)</label>
+          <input id="ci-time" type="text" placeholder="e.g., 10:00-10:50" />
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <button id="btn-ci-start" class="btn btn-primary">Start Check-In Camera</button>
+        <button id="btn-ci-stop" class="btn btn-secondary" disabled>Stop Camera</button>
+        <span id="ci-status" class="muted small">Ready</span>
+      </div>
+
+      <div id="ci-disabled-msg" class="alert alert-error hidden">
+        Student check-in is currently disabled by the administrator.
+      </div>
+
+      <div class="video-stage" style="margin: 0 auto;">
+        <video id="ci-video" autoplay playsinline muted></video>
+        <canvas id="ci-canvas" class="overlay-canvas"></canvas>
+        <div id="ci-placeholder" class="video-placeholder">Tap "Start Check-In Camera" to begin</div>
+      </div>
+
+      <div id="ci-result" class="checkin-result hidden"></div>
+
+      <div class="rec-log-panel" style="margin-top:16px; max-height:220px;">
+        <h4>Recent Check-Ins (This Device)</h4>
+        <ul id="ci-log" class="rec-log-list"></ul>
+      </div>
+    </div>
+  </div>
+  <script src="/static/checkin.js"></script>
+</body>
+</html>

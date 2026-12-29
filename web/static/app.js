@@ -13,8 +13,12 @@
     settings: "System & Security",
   };
 
+  const ADMIN_ONLY_PAGES = new Set(["register", "capture", "students", "train", "settings"]);
+
   let currentPage = "overview";
-  let authMode = "login"; // "login" | "setup"
+  let authMode = "login"; // "login" | "guest" | "setup"
+  let currentRole = null; // "admin" | "guest" | null
+  let guestAvailable = false;
   let capStream = null;
   let recStream = null;
   let recTimer = null;
@@ -72,39 +76,80 @@
   }
 
   // ---------------- AUTH ----------------
+  function applyRoleUI(role) {
+    const isGuest = role === "guest";
+    document.querySelectorAll(".admin-only").forEach((el) => {
+      el.classList.toggle("hidden", isGuest);
+    });
+    $("role-badge").classList.toggle("hidden", !isGuest);
+    if (isGuest && ADMIN_ONLY_PAGES.has(currentPage)) {
+      currentPage = "overview";
+    }
+  }
+
+  function renderAuthCard(mode, guestEnabled, checkinEnabled) {
+    authMode = mode;
+    guestAvailable = !!guestEnabled;
+    $("auth-error").classList.add("hidden");
+    $("auth-password").value = "";
+    $("auth-password-confirm").value = "";
+
+    const toggleBtn = $("btn-auth-mode-toggle");
+    $("link-public-checkin").classList.toggle("hidden", !checkinEnabled);
+
+    if (authMode === "setup") {
+      $("auth-title").textContent = "First-Time Admin Setup";
+      $("auth-desc").textContent = "Create an administrator password (at least 8 characters) to secure this system.";
+      $("auth-confirm-group").classList.remove("hidden");
+      $("auth-submit").textContent = "Create Password";
+      toggleBtn.classList.add("hidden");
+    } else if (authMode === "guest") {
+      $("auth-title").textContent = "Guest Demo Login";
+      $("auth-desc").textContent = "Enter the guest password for read-only dashboard & check-in access.";
+      $("auth-confirm-group").classList.add("hidden");
+      $("auth-submit").textContent = "Enter Guest Demo";
+      toggleBtn.textContent = "Switch to Admin Login";
+      toggleBtn.classList.remove("hidden");
+    } else {
+      $("auth-title").textContent = "Admin Login";
+      $("auth-desc").textContent = "Enter your administrator password to continue.";
+      $("auth-confirm-group").classList.add("hidden");
+      $("auth-submit").textContent = "Login";
+      if (guestAvailable) {
+        toggleBtn.textContent = "Switch to Guest Demo Login";
+        toggleBtn.classList.remove("hidden");
+      } else {
+        toggleBtn.classList.add("hidden");
+      }
+    }
+    setTimeout(() => $("auth-password").focus(), 60);
+  }
+
   async function checkAuth() {
     try {
       const st = await api("/api/auth/status");
       if (st.authenticated) {
+        currentRole = st.role || "admin";
         $("auth-screen").classList.add("hidden");
         $("app-shell").classList.remove("hidden");
+        applyRoleUI(currentRole);
         updateTodayLabel();
         navigate(currentPage);
         return;
       }
-      authMode = st.needs_setup ? "setup" : "login";
+      currentRole = null;
       $("app-shell").classList.add("hidden");
       $("auth-screen").classList.remove("hidden");
-      $("auth-error").classList.add("hidden");
-      $("auth-password").value = "";
-      $("auth-password-confirm").value = "";
-
-      if (authMode === "setup") {
-        $("auth-title").textContent = "First-Time Admin Setup";
-        $("auth-desc").textContent = "Create an administrator password (at least 8 characters) to secure this system.";
-        $("auth-confirm-group").classList.remove("hidden");
-        $("auth-submit").textContent = "Create Password";
-      } else {
-        $("auth-title").textContent = "Admin Login";
-        $("auth-desc").textContent = "Enter your administrator password to continue.";
-        $("auth-confirm-group").classList.add("hidden");
-        $("auth-submit").textContent = "Login";
-      }
-      setTimeout(() => $("auth-password").focus(), 60);
+      renderAuthCard(st.needs_setup ? "setup" : "login", st.guest_enabled, st.public_checkin_enabled);
     } catch (err) {
       showToast(err.message, "error");
     }
   }
+
+  $("btn-auth-mode-toggle").addEventListener("click", () => {
+    const next = authMode === "guest" ? "login" : "guest";
+    renderAuthCard(next, guestAvailable, !$("link-public-checkin").classList.contains("hidden"));
+  });
 
   $("auth-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -127,7 +172,9 @@
     }
 
     try {
-      const endpoint = authMode === "setup" ? "/api/auth/setup" : "/api/auth/login";
+      let endpoint = "/api/auth/login";
+      if (authMode === "setup") endpoint = "/api/auth/setup";
+      if (authMode === "guest") endpoint = "/api/auth/guest-login";
       await api(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -152,6 +199,7 @@
   // ---------------- NAVIGATION ----------------
   function navigate(page) {
     if (!PAGE_TITLES[page]) page = "overview";
+    if (currentRole === "guest" && ADMIN_ONLY_PAGES.has(page)) page = "overview";
     if (currentPage === "capture" && page !== "capture") stopCaptureCamera();
     if (currentPage === "recognize" && page !== "recognize") stopRecognition();
 
@@ -436,6 +484,17 @@
   });
 
   // ---------------- SETTINGS & PASSWORD ----------------
+  let publicCheckinEnabled = true;
+
+  function renderPublicCheckinState(enabled) {
+    publicCheckinEnabled = !!enabled;
+    const badge = $("public-checkin-badge");
+    const btn = $("btn-toggle-checkin");
+    badge.textContent = publicCheckinEnabled ? "ENABLED" : "DISABLED";
+    badge.className = "badge " + (publicCheckinEnabled ? "badge-green" : "badge-red");
+    btn.textContent = publicCheckinEnabled ? "Disable Check-In Page" : "Enable Check-In Page";
+  }
+
   async function loadSettings() {
     try {
       const st = await api("/api/settings/status");
@@ -447,6 +506,8 @@
         ["OpenCV Version", true, st.opencv_version],
         ["OpenCV Face Module (LBPH)", st.opencv_face_module, st.opencv_face_module ? "AVAILABLE" : "MISSING"],
         ["SESSION_SECRET Env Var", st.session_secret_configured, st.session_secret_configured ? "SET" : "EPHEMERAL"],
+        ["Guest Demo Login", st.guest_enabled, st.guest_enabled ? "ENABLED" : "DISABLED"],
+        ["Public Check-In (/checkin)", st.public_checkin_enabled, st.public_checkin_enabled ? "ENABLED" : "DISABLED"],
       ];
       $("settings-status-list").innerHTML = rows
         .map(
@@ -457,10 +518,86 @@
           </div>`
         )
         .join("");
+
+      $("share-checkin-url").value = `${window.location.origin}/checkin`;
+      renderPublicCheckinState(st.public_checkin_enabled);
     } catch (err) {
       showToast(err.message, "error");
     }
   }
+
+  $("btn-copy-checkin").addEventListener("click", async () => {
+    const url = $("share-checkin-url").value;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast("Check-in link copied!", "success");
+    } catch {
+      $("share-checkin-url").select();
+      document.execCommand("copy");
+      showToast("Check-in link copied!", "success");
+    }
+  });
+
+  $("btn-toggle-checkin").addEventListener("click", async () => {
+    try {
+      const res = await api("/api/settings/public-checkin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !publicCheckinEnabled }),
+      });
+      renderPublicCheckinState(res.public_checkin_enabled);
+      showToast(res.message, "success");
+      loadSettings();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
+  $("guest-pw-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $("guest-pw-msg");
+    msg.classList.add("hidden");
+    const pw = $("guest-pw-input").value.trim();
+    if (pw.length < 6) {
+      msg.textContent = "Guest password must be at least 6 characters.";
+      msg.className = "alert alert-error";
+      return;
+    }
+    try {
+      const res = await api("/api/auth/guest-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: pw }),
+      });
+      msg.textContent = res.message;
+      msg.className = "alert alert-success";
+      $("guest-pw-form").reset();
+      showToast("Guest password updated", "success");
+      loadSettings();
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = "alert alert-error";
+    }
+  });
+
+  $("btn-disable-guest").addEventListener("click", async () => {
+    const msg = $("guest-pw-msg");
+    msg.classList.add("hidden");
+    try {
+      const res = await api("/api/auth/guest-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: "" }),
+      });
+      msg.textContent = res.message;
+      msg.className = "alert alert-success";
+      showToast("Guest login disabled", "success");
+      loadSettings();
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = "alert alert-error";
+    }
+  });
 
   $("change-pw-form").addEventListener("submit", async (e) => {
     e.preventDefault();

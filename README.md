@@ -60,8 +60,16 @@ This project includes both:
 | `DATA_DIR` | project root | Base directory for DB, faces, backups, and trained model (`/data` in Docker) |
 | `SESSION_SECRET` | random per start | Secret key used to sign login cookies (**always set in production**) |
 | `ADMIN_PASSWORD` | unset | Sets initial admin password on first startup if none exists in DB (min 8 chars) |
+| `GUEST_PASSWORD` | unset | Optional separate read-only guest demo password (min 6 chars); can also be set in **System & Security** |
 | `CONFIDENCE_THRESHOLD` | `75` | Default LBPH matching threshold (lower = stricter) |
 | `COOKIE_SECURE` | auto | Forces `Secure` flag on session cookie (auto-enabled behind HTTPS proxies) |
+
+---
+
+## Sharing Without Giving Out Your Admin Password
+
+- **Student Attendance Check-In (`/checkin`):** A camera-only page friends can open directly (no login required, no access to student emails, records, or admin controls). Can be toggled ON/OFF from **System & Security**.
+- **Guest Demo Login (Read-Only):** Set a separate Guest Password in **System & Security** (or via `GUEST_PASSWORD`). Guests can view Overview, Attendance Records, Reports, and Live Recognition, while all admin routes return `403 Forbidden`.
 
 ---
 

@@ -26,6 +26,11 @@
         <div id="auth-error" class="alert alert-error hidden"></div>
         <button id="auth-submit" type="submit" class="btn btn-primary btn-full">Login</button>
       </form>
+      <div class="auth-divider"><span>OR</span></div>
+      <div class="auth-alt-actions">
+        <button id="btn-auth-mode-toggle" type="button" class="btn btn-secondary btn-full hidden">Switch to Guest Demo Login</button>
+        <a id="link-public-checkin" href="/checkin" class="btn btn-success btn-full">Student Attendance Check-In →</a>
+      </div>
     </div>
   </div>
 
@@ -39,14 +44,14 @@
 
       <nav class="nav">
         <button class="nav-item active" data-page="overview">▦ Overview</button>
-        <button class="nav-item" data-page="register">＋ Register Student</button>
-        <button class="nav-item" data-page="capture">◉ Capture Face</button>
+        <button class="nav-item admin-only" data-page="register">＋ Register Student</button>
+        <button class="nav-item admin-only" data-page="capture">◉ Capture Face</button>
         <button class="nav-item" data-page="recognize">◎ Live Recognition</button>
         <button class="nav-item" data-page="attendance">▤ Attendance Records</button>
-        <button class="nav-item" data-page="students">♙ Student List</button>
+        <button class="nav-item admin-only" data-page="students">♙ Student List</button>
         <button class="nav-item" data-page="reports">▥ Reports &amp; Export</button>
-        <button class="nav-item" data-page="train">⚙ Train Model</button>
-        <button class="nav-item" data-page="settings">☰ System &amp; Security</button>
+        <button class="nav-item admin-only" data-page="train">⚙ Train Model</button>
+        <button class="nav-item admin-only" data-page="settings">☰ System &amp; Security</button>
       </nav>
 
       <div class="sidebar-footer">
@@ -60,6 +65,7 @@
         <div class="topbar-left">
           <button id="btn-menu" class="menu-toggle" aria-label="Toggle menu">☰</button>
           <h1 id="page-title">Overview</h1>
+          <span id="role-badge" class="badge badge-blue hidden">GUEST (READ-ONLY)</span>
         </div>
         <div id="today-label" class="date-label"></div>
       </header>
@@ -91,10 +97,10 @@
           <div class="card">
             <h3>Quick Actions</h3>
             <div class="quick-grid">
-              <button class="btn btn-primary" data-goto="register">Register Student</button>
-              <button class="btn btn-primary" data-goto="capture">Capture Face</button>
+              <button class="btn btn-primary admin-only" data-goto="register">Register Student</button>
+              <button class="btn btn-primary admin-only" data-goto="capture">Capture Face</button>
               <button class="btn btn-primary" data-goto="recognize">Start Recognition</button>
-              <button class="btn btn-secondary" data-goto="train">Train Model</button>
+              <button class="btn btn-secondary admin-only" data-goto="train">Train Model</button>
             </div>
             <p id="overview-model-status" class="muted small"></p>
           </div>
@@ -229,7 +235,7 @@
             <div class="controls-row">
               <input id="att-search" type="search" class="flex-1" placeholder="Search by student ID, name, date, subject, or status..." />
               <button id="btn-att-reload" class="btn btn-secondary">Reload</button>
-              <a href="/api/export/attendance" class="btn btn-primary">Export CSV</a>
+              <a href="/api/export/attendance" class="btn btn-primary admin-only">Export CSV</a>
             </div>
             <div class="table-wrap">
               <table>
@@ -278,7 +284,7 @@
 
         <!-- REPORTS & EXPORT -->
         <section id="page-reports" class="page hidden">
-          <div class="card">
+          <div class="card admin-only">
             <div class="card-header">
               <h3>Export Data (CSV for Excel)</h3>
               <div class="btn-group">
@@ -380,6 +386,44 @@
                 <div id="pw-msg" class="alert hidden"></div>
                 <button type="submit" class="btn btn-primary">Change Password</button>
               </form>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:18px;">
+            <h3>Public Sharing &amp; Guest Demo Access</h3>
+            <div class="two-col">
+              <div>
+                <h4 style="margin-top:0;">Student-Only Check-In Link</h4>
+                <p class="muted small">
+                  Share this link so friends can mark attendance via webcam without logging in or seeing student emails/records.
+                </p>
+                <div class="controls-row">
+                  <input id="share-checkin-url" type="text" readonly class="flex-1" />
+                  <button id="btn-copy-checkin" type="button" class="btn btn-secondary">Copy Link</button>
+                </div>
+                <div class="controls-row">
+                  <span id="public-checkin-badge" class="badge badge-green">ENABLED</span>
+                  <button id="btn-toggle-checkin" type="button" class="btn btn-sm btn-secondary">Disable Check-In Page</button>
+                </div>
+              </div>
+
+              <div>
+                <h4 style="margin-top:0;">Guest Demo Password (Read-Only)</h4>
+                <p class="muted small">
+                  Set a separate password for friends to view Overview, Attendance, Reports, and Live Recognition without admin rights.
+                </p>
+                <form id="guest-pw-form">
+                  <div class="form-group">
+                    <label for="guest-pw-input">Guest Password (min 6 chars)</label>
+                    <input id="guest-pw-input" type="password" placeholder="Enter guest password" />
+                  </div>
+                  <div id="guest-pw-msg" class="alert hidden"></div>
+                  <div class="btn-group">
+                    <button type="submit" class="btn btn-primary btn-sm">Save Guest Password</button>
+                    <button id="btn-disable-guest" type="button" class="btn btn-danger btn-sm">Disable Guest Login</button>
+                  </div>
+                </form>
+              </div>
             </div>
           </div>
         </section>

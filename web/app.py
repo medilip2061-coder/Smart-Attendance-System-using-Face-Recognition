@@ -61,6 +61,12 @@ _login_lock = threading.Lock()
 MAX_LOGIN_FAILURES = 10
 LOGIN_WINDOW_SECONDS = 15 * 60
 
+# Rate limiter for public student check-in endpoint (max 90 requests per 60 sec per IP)
+_checkin_hits: dict[str, deque[float]] = defaultdict(deque)
+_checkin_lock = threading.Lock()
+MAX_CHECKIN_PER_MINUTE = 90
+CHECKIN_WINDOW_SECONDS = 60
+
 # Thread safety for OpenCV LBPH recognizer
 _model_lock = threading.RLock()
 _recognizer = None
@@ -183,6 +189,41 @@ def init_database() -> None:
             else:
                 print("[WARNING] ADMIN_PASSWORD env var is shorter than 8 characters; ignored.")
 
+        # Optional env-based initial guest password
+        env_guest_pw = os.getenv("GUEST_PASSWORD", "")
+        existing_guest_hash = conn.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key='guest_password_hash'"
+        ).fetchone()
+        if env_guest_pw and not existing_guest_hash:
+            if len(env_guest_pw) >= 6:
+                conn.execute(
+                    """
+                    INSERT INTO app_settings(setting_key, setting_value)
+                    VALUES('guest_password_hash', ?)
+                    """,
+                    (hash_password(env_guest_pw),),
+                )
+                print("[INFO] Initialized guest password from GUEST_PASSWORD env var.")
+
+        # Default public student check-in page to enabled unless explicitly disabled
+        existing_checkin = conn.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key='public_checkin_enabled'"
+        ).fetchone()
+        if not existing_checkin:
+            conn.execute(
+                """
+                INSERT INTO app_settings(setting_key, setting_value)
+                VALUES('public_checkin_enabled', '1')
+                """
+            )
+
+
+def is_public_checkin_enabled() -> bool:
+    val = setting_get("public_checkin_enabled")
+    if val is None:
+        return True
+    return val == "1"
+
 
 def setting_get(key: str) -> Optional[str]:
     with get_db() as conn:
@@ -264,10 +305,10 @@ def _is_https(request: Request) -> bool:
     return request.url.scheme == "https"
 
 
-def _set_session_cookie(response: Response, request: Request) -> None:
+def _set_session_cookie(response: Response, request: Request, role: str = "admin") -> None:
     token = _sign_token(
         {
-            "role": "admin",
+            "role": role,
             "iat": int(time.time()),
             "exp": int(time.time()) + SESSION_TTL_SECONDS,
         }
@@ -313,13 +354,43 @@ def _clear_login_failures(ip: str) -> None:
         _login_attempts.pop(ip, None)
 
 
-def require_admin(request: Request) -> dict:
+def _check_checkin_rate_limit(ip: str) -> None:
+    now = time.time()
+    with _checkin_lock:
+        hits = _checkin_hits[ip]
+        while hits and now - hits[0] > CHECKIN_WINDOW_SECONDS:
+            hits.popleft()
+        if len(hits) >= MAX_CHECKIN_PER_MINUTE:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many check-in requests. Please wait a moment and try again.",
+            )
+        hits.append(now)
+
+
+def require_viewer(request: Request) -> dict:
     token = request.cookies.get(SESSION_COOKIE_NAME)
     payload = _verify_token(token)
-    if not payload or payload.get("role") != "admin":
+    if not payload or payload.get("role") not in ("admin", "guest"):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required.",
+        )
+    return payload
+
+
+def require_admin(request: Request) -> dict:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    payload = _verify_token(token)
+    if not payload:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+    if payload.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required.",
         )
     return payload
 
@@ -564,6 +635,14 @@ class ChangePasswordPayload(BaseModel):
     new_password: str = Field(..., min_length=8, max_length=128)
 
 
+class GuestPasswordPayload(BaseModel):
+    password: str = Field("", max_length=128)
+
+
+class PublicCheckinTogglePayload(BaseModel):
+    enabled: bool
+
+
 class StudentCreatePayload(BaseModel):
     student_id: str
     name: str = Field(..., min_length=1, max_length=120)
@@ -585,10 +664,15 @@ def health_check():
 @app.get("/api/auth/status")
 def auth_status(request: Request):
     has_admin = bool(setting_get("admin_password_hash"))
+    has_guest = bool(setting_get("guest_password_hash"))
     payload = _verify_token(request.cookies.get(SESSION_COOKIE_NAME))
+    role = payload.get("role") if payload and payload.get("role") in ("admin", "guest") else None
     return {
         "needs_setup": not has_admin,
-        "authenticated": bool(payload and payload.get("role") == "admin"),
+        "authenticated": role is not None,
+        "role": role,
+        "guest_enabled": has_guest,
+        "public_checkin_enabled": is_public_checkin_enabled(),
     }
 
 
@@ -605,8 +689,8 @@ def auth_setup(body: PasswordPayload, request: Request, response: Response):
             detail="Password must be at least 8 characters.",
         )
     setting_set("admin_password_hash", hash_password(body.password))
-    _set_session_cookie(response, request)
-    return {"ok": True, "message": "Admin password created."}
+    _set_session_cookie(response, request, role="admin")
+    return {"ok": True, "role": "admin", "message": "Admin password created."}
 
 
 @app.post("/api/auth/login")
@@ -626,8 +710,55 @@ def auth_login(body: PasswordPayload, request: Request, response: Response):
             detail="Incorrect password.",
         )
     _clear_login_failures(ip)
-    _set_session_cookie(response, request)
-    return {"ok": True}
+    _set_session_cookie(response, request, role="admin")
+    return {"ok": True, "role": "admin"}
+
+
+@app.post("/api/auth/guest-login")
+def auth_guest_login(body: PasswordPayload, request: Request, response: Response):
+    ip = _client_ip(request)
+    _check_rate_limit(ip)
+    saved_guest = setting_get("guest_password_hash")
+    if not saved_guest:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Guest demo login is not enabled. Ask the admin to set a guest password.",
+        )
+    if not verify_password(body.password, saved_guest):
+        _record_login_failure(ip)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect guest password.",
+        )
+    _clear_login_failures(ip)
+    _set_session_cookie(response, request, role="guest")
+    return {"ok": True, "role": "guest"}
+
+
+@app.post("/api/auth/guest-password")
+def set_guest_password(body: GuestPasswordPayload, _user: dict = Depends(require_admin)):
+    pw = body.password.strip()
+    if not pw:
+        with get_db() as conn:
+            conn.execute("DELETE FROM app_settings WHERE setting_key='guest_password_hash'")
+        return {"ok": True, "guest_enabled": False, "message": "Guest demo login disabled."}
+    if len(pw) < 6:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Guest password must be at least 6 characters.",
+        )
+    setting_set("guest_password_hash", hash_password(pw))
+    return {"ok": True, "guest_enabled": True, "message": "Guest demo password saved."}
+
+
+@app.post("/api/settings/public-checkin")
+def set_public_checkin(body: PublicCheckinTogglePayload, _user: dict = Depends(require_admin)):
+    setting_set("public_checkin_enabled", "1" if body.enabled else "0")
+    return {
+        "ok": True,
+        "public_checkin_enabled": body.enabled,
+        "message": "Public check-in page enabled." if body.enabled else "Public check-in page disabled.",
+    }
 
 
 @app.post("/api/auth/logout")
@@ -650,7 +781,7 @@ def auth_change_password(body: ChangePasswordPayload, _user: dict = Depends(requ
 
 # ---------------- DASHBOARD STATS ----------------
 @app.get("/api/stats")
-def get_stats(_user: dict = Depends(require_admin)):
+def get_stats(_user: dict = Depends(require_viewer)):
     today = date.today().isoformat()
     with get_db() as conn:
         total = conn.execute("SELECT COUNT(*) FROM students").fetchone()[0] or 0
@@ -883,19 +1014,17 @@ def train_model_endpoint(_user: dict = Depends(require_admin)):
 
 
 # ---------------- LIVE RECOGNITION ----------------
-@app.post("/api/recognize")
-async def recognize_frame(
-    image: UploadFile = File(...),
-    threshold: float = Form(DEFAULT_CONFIDENCE_THRESHOLD),
-    subject_name: str = Form(""),
-    professor: str = Form(""),
-    class_day: str = Form(""),
-    class_time: str = Form(""),
-    _user: dict = Depends(require_admin),
-):
+async def _run_recognition(
+    image: UploadFile,
+    threshold: float,
+    subject_name: str,
+    professor: str,
+    class_day: str,
+    class_time: str,
+) -> dict:
     threshold = max(20.0, min(150.0, float(threshold)))
     data = await image.read()
-    frame, gray = decode_uploaded_image(data)
+    _frame, gray = decode_uploaded_image(data)
     height, width = gray.shape[:2]
     faces = detect_faces(gray)
 
@@ -924,7 +1053,6 @@ async def recognize_frame(
             ],
         }
 
-    # Fetch names in one query for any potential hits
     results = []
     student_ids_to_lookup = set()
     predictions = []
@@ -992,9 +1120,55 @@ async def recognize_frame(
     }
 
 
+@app.post("/api/recognize")
+async def recognize_frame(
+    image: UploadFile = File(...),
+    threshold: float = Form(DEFAULT_CONFIDENCE_THRESHOLD),
+    subject_name: str = Form(""),
+    professor: str = Form(""),
+    class_day: str = Form(""),
+    class_time: str = Form(""),
+    _user: dict = Depends(require_viewer),
+):
+    return await _run_recognition(image, threshold, subject_name, professor, class_day, class_time)
+
+
+# ---------------- PUBLIC STUDENT CHECK-IN ----------------
+@app.get("/api/public/status")
+def public_status():
+    return {
+        "enabled": is_public_checkin_enabled(),
+        "model_ready": _recognizer is not None,
+        "trained_students": len(_labels),
+    }
+
+
+@app.post("/api/public/checkin")
+async def public_checkin(
+    request: Request,
+    image: UploadFile = File(...),
+    subject_name: str = Form(""),
+    class_time: str = Form(""),
+):
+    if not is_public_checkin_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Student check-in page is currently disabled by the admin.",
+        )
+    _check_checkin_rate_limit(_client_ip(request))
+    return await _run_recognition(
+        image=image,
+        threshold=DEFAULT_CONFIDENCE_THRESHOLD,
+        subject_name=subject_name,
+        professor="",
+        class_day=datetime.now().strftime("%A"),
+        class_time=class_time,
+    )
+
+
 # ---------------- ATTENDANCE & REPORTS ----------------
 @app.get("/api/attendance")
-def list_attendance(search: str = "", limit: int = 500, _user: dict = Depends(require_admin)):
+def list_attendance(search: str = "", limit: int = 500, _user: dict = Depends(require_viewer)):
     limit = max(1, min(2000, limit))
     q = search.strip()
     query = """
@@ -1026,7 +1200,7 @@ def list_attendance(search: str = "", limit: int = 500, _user: dict = Depends(re
 
 
 @app.get("/api/reports")
-def get_reports(_user: dict = Depends(require_admin)):
+def get_reports(_user: dict = Depends(require_viewer)):
     with get_db() as conn:
         daily = conn.execute(
             """
@@ -1128,6 +1302,8 @@ def settings_status(_user: dict = Depends(require_admin)):
         "trained_students": len(_labels),
         "model_loaded_at": _model_loaded_at,
         "session_secret_configured": bool(os.getenv("SESSION_SECRET")),
+        "guest_enabled": bool(setting_get("guest_password_hash")),
+        "public_checkin_enabled": is_public_checkin_enabled(),
     }
 
 
@@ -1138,3 +1314,8 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 @app.get("/")
 def serve_index():
     return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+@app.get("/checkin")
+def serve_checkin():
+    return FileResponse(str(STATIC_DIR / "checkin.html"))
