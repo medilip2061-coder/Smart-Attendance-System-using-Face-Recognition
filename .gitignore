@@ -2,7 +2,13 @@
 venv/
 __pycache__/
 *.pyc
-attendance.db
+*.db
+*.db-journal
 data/faces/
+removed_student_faces/
+recognisation/models/lbph_model.yml
+recognisation/models/labels.json
+.ipynb_checkpoints/
+dashboard_backup.py
 *.csv
 .env

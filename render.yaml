@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: smart-attendance-system
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATA_DIR
+        value: /data
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: CONFIDENCE_THRESHOLD
+        value: "75"
+    # Note: Attach a Persistent Disk mounted at /data on a paid plan
+    # if you want attendance records, face photos, and the trained model
+    # to persist across restarts/redeploys.

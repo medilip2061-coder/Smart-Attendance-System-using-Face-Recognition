@@ -56,7 +56,7 @@ def capture_faces():
 
     # Open webcam
     # On this Windows machine the built-in camera is device1.
-    camera = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    camera = cv2.VideoCapture(1, cv2.CAP_DSHOW)
 
     if not camera.isOpened():
         print("Camera not detected!")
@@ -172,5 +172,5 @@ def capture_faces():
 
 
 if __name__ == "__main__":
-    capture_faces()
+    capture_faces()   
 

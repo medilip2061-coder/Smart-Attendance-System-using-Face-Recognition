@@ -1,0 +1,16 @@
+.git/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.db
+*.db-journal
+*.csv
+.env
+data/faces/
+removed_student_faces/
+recognisation/models/lbph_model.yml
+recognisation/models/labels.json
+dashboard_backup.py
+*.ipynb

@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Attendance Management System</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Auth Overlay (Login / First-Time Setup) -->
+  <div id="auth-screen" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="auth-brand">SMART ATTENDANCE</div>
+      <div class="auth-subtitle">FACE RECOGNITION WEB SYSTEM</div>
+      <h2 id="auth-title">Admin Login</h2>
+      <p id="auth-desc" class="muted">Enter your administrator password to continue.</p>
+      <form id="auth-form">
+        <div class="form-group">
+          <label for="auth-password">Password</label>
+          <input id="auth-password" type="password" autocomplete="current-password" placeholder="Enter password" required />
+        </div>
+        <div class="form-group hidden" id="auth-confirm-group">
+          <label for="auth-password-confirm">Confirm Password</label>
+          <input id="auth-password-confirm" type="password" autocomplete="new-password" placeholder="Confirm password" />
+        </div>
+        <div id="auth-error" class="alert alert-error hidden"></div>
+        <button id="auth-submit" type="submit" class="btn btn-primary btn-full">Login</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="brand">
+        <div class="brand-title">SMART<br />ATTENDANCE</div>
+        <div class="brand-sub">MANAGEMENT SYSTEM</div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-page="overview">▦ Overview</button>
+        <button class="nav-item" data-page="register">＋ Register Student</button>
+        <button class="nav-item" data-page="capture">◉ Capture Face</button>
+        <button class="nav-item" data-page="recognize">◎ Live Recognition</button>
+        <button class="nav-item" data-page="attendance">▤ Attendance Records</button>
+        <button class="nav-item" data-page="students">♙ Student List</button>
+        <button class="nav-item" data-page="reports">▥ Reports &amp; Export</button>
+        <button class="nav-item" data-page="train">⚙ Train Model</button>
+        <button class="nav-item" data-page="settings">☰ System &amp; Security</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btn-refresh" class="btn btn-secondary btn-full">↻ Refresh</button>
+        <button id="btn-logout" class="btn btn-danger btn-full">⏻ Logout</button>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-menu" class="menu-toggle" aria-label="Toggle menu">☰</button>
+          <h1 id="page-title">Overview</h1>
+        </div>
+        <div id="today-label" class="date-label"></div>
+      </header>
+
+      <main class="content">
+        <div id="toast" class="toast hidden"></div>
+
+        <!-- OVERVIEW -->
+        <section id="page-overview" class="page">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-label">TOTAL STUDENTS</div>
+              <div id="stat-total" class="stat-value blue">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">PRESENT TODAY</div>
+              <div id="stat-present" class="stat-value green">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">ABSENT TODAY</div>
+              <div id="stat-absent" class="stat-value amber">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">ATTENDANCE RATE</div>
+              <div id="stat-rate" class="stat-value purple">0%</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Quick Actions</h3>
+            <div class="quick-grid">
+              <button class="btn btn-primary" data-goto="register">Register Student</button>
+              <button class="btn btn-primary" data-goto="capture">Capture Face</button>
+              <button class="btn btn-primary" data-goto="recognize">Start Recognition</button>
+              <button class="btn btn-secondary" data-goto="train">Train Model</button>
+            </div>
+            <p id="overview-model-status" class="muted small"></p>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Recent Attendance Records</h3>
+              <button class="btn btn-sm btn-secondary" data-goto="attendance">View All</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Student Name</th>
+                    <th>Student ID</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Subject</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="overview-recent-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- REGISTER STUDENT -->
+        <section id="page-register" class="page hidden">
+          <div class="card card-narrow">
+            <h3>Register New Student</h3>
+            <p class="muted">Student ID supports letters, numbers, hyphens (-), and underscores (_).</p>
+            <form id="register-form">
+              <div class="form-group">
+                <label for="reg-id">Student ID *</label>
+                <input id="reg-id" type="text" placeholder="e.g., 20240301099" required />
+              </div>
+              <div class="form-group">
+                <label for="reg-name">Full Name *</label>
+                <input id="reg-name" type="text" placeholder="e.g., Priya Patel" required />
+              </div>
+              <div class="form-group">
+                <label for="reg-email">Email Address</label>
+                <input id="reg-email" type="email" placeholder="student@example.edu" />
+              </div>
+              <div id="register-msg" class="alert hidden"></div>
+              <button type="submit" class="btn btn-primary">Register Student</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- CAPTURE FACE -->
+        <section id="page-capture" class="page hidden">
+          <div class="card">
+            <h3>Capture Student Face Images</h3>
+            <p class="muted">
+              Select a registered student, start your webcam, and capture up to 30 grayscale face samples.
+              Change your head angle slightly between captures. Press <strong>Space</strong> to capture quickly.
+            </p>
+            <div class="controls-row">
+              <select id="capture-student-select">
+                <option value="">-- Select Student --</option>
+              </select>
+              <button id="btn-cap-start" class="btn btn-primary">Start Camera</button>
+              <button id="btn-cap-stop" class="btn btn-secondary" disabled>Stop Camera</button>
+              <button id="btn-cap-snap" class="btn btn-success" disabled>Capture Face (Space)</button>
+              <button id="btn-cap-clear" class="btn btn-danger btn-sm">Clear Photos</button>
+            </div>
+            <div class="capture-status">
+              <span>Captured: <strong id="cap-count">0</strong> / 30</span>
+              <span id="cap-feedback" class="muted"></span>
+            </div>
+            <div class="video-stage">
+              <video id="cap-video" autoplay playsinline muted></video>
+              <canvas id="cap-canvas" class="overlay-canvas"></canvas>
+              <div id="cap-placeholder" class="video-placeholder">Camera is off</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LIVE RECOGNITION -->
+        <section id="page-recognize" class="page hidden">
+          <div class="card">
+            <h3>Live Face Recognition &amp; Attendance</h3>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="rec-subject">Subject Name (optional)</label>
+                <input id="rec-subject" type="text" placeholder="e.g., Artificial Neural Networks 2" />
+              </div>
+              <div class="form-group">
+                <label for="rec-professor">Professor (optional)</label>
+                <input id="rec-professor" type="text" placeholder="e.g., Prof. Kishor" />
+              </div>
+              <div class="form-group">
+                <label for="rec-day">Class Day (optional)</label>
+                <input id="rec-day" type="text" placeholder="e.g., Monday" />
+              </div>
+              <div class="form-group">
+                <label for="rec-time">Class Time (optional)</label>
+                <input id="rec-time" type="text" placeholder="e.g., 10:00-10:50" />
+              </div>
+            </div>
+
+            <div class="controls-row">
+              <label class="slider-label">
+                Threshold: <strong id="rec-threshold-val">75</strong>
+                <input id="rec-threshold" type="range" min="35" max="120" value="75" />
+              </label>
+              <button id="btn-rec-start" class="btn btn-primary">Start Recognition</button>
+              <button id="btn-rec-stop" class="btn btn-danger" disabled>Stop</button>
+            </div>
+            <p class="muted small">Lower LBPH threshold = stricter matching (fewer false positives). Default: 75.</p>
+
+            <div class="rec-layout">
+              <div class="video-stage">
+                <video id="rec-video" autoplay playsinline muted></video>
+                <canvas id="rec-canvas" class="overlay-canvas"></canvas>
+                <div id="rec-placeholder" class="video-placeholder">Click "Start Recognition" to turn on your camera</div>
+              </div>
+              <div class="rec-log-panel">
+                <h4>Session Log</h4>
+                <div id="rec-status-line" class="muted small">Idle</div>
+                <ul id="rec-log-list" class="rec-log-list"></ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ATTENDANCE RECORDS -->
+        <section id="page-attendance" class="page hidden">
+          <div class="card">
+            <div class="controls-row">
+              <input id="att-search" type="search" class="flex-1" placeholder="Search by student ID, name, date, subject, or status..." />
+              <button id="btn-att-reload" class="btn btn-secondary">Reload</button>
+              <a href="/api/export/attendance" class="btn btn-primary">Export CSV</a>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Student ID</th>
+                    <th>Student Name</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Subject</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="att-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- STUDENT LIST -->
+        <section id="page-students" class="page hidden">
+          <div class="card">
+            <div class="controls-row">
+              <input id="stu-search" type="search" class="flex-1" placeholder="Search by student ID, name, or email..." />
+              <button id="btn-stu-reload" class="btn btn-secondary">Reload</button>
+              <button class="btn btn-primary" data-goto="register">+ Add Student</button>
+              <a href="/api/export/students" class="btn btn-secondary">Export CSV</a>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Student ID</th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Face Images</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="stu-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- REPORTS & EXPORT -->
+        <section id="page-reports" class="page hidden">
+          <div class="card">
+            <div class="card-header">
+              <h3>Export Data (CSV for Excel)</h3>
+              <div class="btn-group">
+                <a href="/api/export/students" class="btn btn-primary">Export Student List (CSV)</a>
+                <a href="/api/export/attendance" class="btn btn-secondary">Export Attendance (CSV)</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <h3>Daily Summary (Latest 31 Dates)</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Present Students</th>
+                      <th>Records</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rep-daily-body"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Monthly Summary (Latest 12 Months)</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Month</th>
+                      <th>Unique Students</th>
+                      <th>Records</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rep-monthly-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TRAIN MODEL -->
+        <section id="page-train" class="page hidden">
+          <div class="card">
+            <h3>LBPH Face Recognition Model Training</h3>
+            <p class="muted">
+              After registering students and capturing their face images (or removing a student),
+              click <strong>Train Model</strong> to rebuild <code>lbph_model.yml</code> and <code>labels.json</code>.
+            </p>
+            <div class="controls-row">
+              <button id="btn-train-model" class="btn btn-primary">Train Model Now</button>
+              <span id="train-status" class="muted"></span>
+            </div>
+            <div id="train-summary" class="status-grid"></div>
+            <h4>Captured Face Folders</h4>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Student ID</th>
+                    <th>Images</th>
+                  </tr>
+                </thead>
+                <tbody id="train-folders-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- SETTINGS & SECURITY -->
+        <section id="page-settings" class="page hidden">
+          <div class="two-col">
+            <div class="card">
+              <h3>System File &amp; Environment Status</h3>
+              <div id="settings-status-list" class="status-list"></div>
+            </div>
+
+            <div class="card">
+              <h3>Admin Password</h3>
+              <p class="muted">
+                Stored as a salted PBKDF2-SHA256 hash (200,000 iterations) in the database.
+              </p>
+              <form id="change-pw-form">
+                <div class="form-group">
+                  <label for="pw-current">Current Password</label>
+                  <input id="pw-current" type="password" required />
+                </div>
+                <div class="form-group">
+                  <label for="pw-new">New Password (min 8 chars)</label>
+                  <input id="pw-new" type="password" minlength="8" required />
+                </div>
+                <div class="form-group">
+                  <label for="pw-confirm">Confirm New Password</label>
+                  <input id="pw-confirm" type="password" minlength="8" required />
+                </div>
+                <div id="pw-msg" class="alert hidden"></div>
+                <button type="submit" class="btn btn-primary">Change Password</button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Edit Student Modal -->
+  <div id="edit-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Edit Student</h3>
+      <form id="edit-form">
+        <input id="edit-db-id" type="hidden" />
+        <div class="form-group">
+          <label>Student ID</label>
+          <input id="edit-sid" type="text" disabled />
+        </div>
+        <div class="form-group">
+          <label for="edit-name">Full Name</label>
+          <input id="edit-name" type="text" required />
+        </div>
+        <div class="form-group">
+          <label for="edit-email">Email</label>
+          <input id="edit-email" type="email" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="edit-cancel" class="btn btn-secondary">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

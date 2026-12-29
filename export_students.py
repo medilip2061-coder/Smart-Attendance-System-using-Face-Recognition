@@ -1,17 +1,16 @@
-
 import sqlite3
 import csv
 from pathlib import Path
 
-# Locate the main project database
-DB_PATH = Path(__file__).resolve().parent / "attendance.db"
-# CSV output file
-CSV_PATH = Path(__file__).resolve().parent / "students.csv"
+# Project paths
+PROJECT_DIR = Path(__file__).resolve().parent
+DB_PATH = PROJECT_DIR / "attendance.db"
 
+# Connect database
 conn = sqlite3.connect(DB_PATH)
 cursor = conn.cursor()
 
-# Get registered student details
+# 1. Export student information
 cursor.execute("""
     SELECT id, student_id, name, email
     FROM students
@@ -20,14 +19,30 @@ cursor.execute("""
 
 students = cursor.fetchall()
 
-# Export to CSV
-with open(CSV_PATH, "w", newline="", encoding="utf-8-sig") as file:
+with open(PROJECT_DIR / "students.csv", "w",
+          newline="", encoding="utf-8-sig") as file:
     writer = csv.writer(file)
-
     writer.writerow(["ID", "Student ID", "Name", "Email"])
     writer.writerows(students)
 
+# 2. Export attendance information
+cursor.execute("""
+    SELECT id, student_id, date, time, status
+    FROM attendance
+    ORDER BY date DESC, time DESC
+""")
+
+attendance = cursor.fetchall()
+
+with open(PROJECT_DIR / "attendance_report.csv", "w",
+          newline="", encoding="utf-8-sig") as file:
+    writer = csv.writer(file)
+    writer.writerow(["ID", "Student ID", "Date", "Time", "Status"])
+    writer.writerows(attendance)
+
 conn.close()
 
-print(f"Export successful! {len(students)} students exported.")
-print(f"CSV file saved at: {CSV_PATH}")
+print("Export completed successfully!")
+print("Students exported:", len(students))
+print("Attendance records exported:", len(attendance))
+print("Files saved in:", PROJECT_DIR)
